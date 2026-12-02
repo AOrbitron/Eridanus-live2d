@@ -1,0 +1,213 @@
+{
+  "Version": 3,
+  "FileReferences": {
+    "Moc": "灵魂潮汐-爱莉莎 完美篇章.moc3",
+    "Textures": [
+      "textures/texture_00.png"
+    ],
+    "Physics": "灵魂潮汐-爱莉莎 完美篇章.physics3.json",
+    "Expressions": [
+      {
+        "Name": "戒指",
+        "File": "expressions/戒指.exp3.json"
+      }
+    ],
+    "Motions": {
+      "Idle": [
+        {
+          "File": "motions/Idle_00.motion3.json"
+        }
+      ],
+      "Start": [
+        {
+          "File": "motions/Start_00.motion3.json",
+          "Sound": "sounds/Start_00.wav",
+          "Text": "我尽量按照童话的内容复制了丰盛的早餐，希望你能够喜欢。"
+        },
+        {
+          "File": "motions/Start_01.motion3.json",
+          "Sound": "sounds/Start_01.wav",
+          "Text": "虽然校对文稿的工作很重要，但是我却不想因此错过与你一同午餐的时刻。"
+        },
+        {
+          "File": "motions/Start_01.motion3.json",
+          "Sound": "sounds/Start_02.wav",
+          "Text": "井水在黑夜中是孤独的，但是它却拥有月光为伴。"
+        }
+      ],
+      "头": [
+        {
+          "File": "motions/头_00.motion3.json",
+          "Sound": "sounds/头_00.wav",
+          "Text": "当爱情贯穿于始终，我恐怕再也创作不出比这更加美好的文字。"
+        },
+        {
+          "File": "motions/头_01.motion3.json",
+          "Sound": "sounds/头_01.wav",
+          "Text": "眼镜.…….我的眼镜在哪里.……为什么到处都找不到......"
+        }
+      ],
+      "左手": [
+        {
+          "File": "motions/头_01.motion3.json",
+          "Sound": "sounds/左手_00.wav",
+          "Text": "真是的…...有空看其他作者写的书，不如多看看我的作品。"
+        },
+        {
+          "File": "motions/左手_01.motion3.json",
+          "Sound": "sounds/左手_01.wav",
+          "Text": "我说你……校验的工作做完了吗?做完了就快去帮我联系出版社!"
+        }
+      ],
+      "右手": [
+        {
+          "File": "motions/头_00.motion3.json",
+          "Sound": "sounds/右手_00.wav",
+          "Text": "真期待有一天，我们共同创作的文字能够出版面世。"
+        },
+        {
+          "File": "motions/右手_01.motion3.json",
+          "Sound": "sounds/右手_01.wav",
+          "Text": "请你一直紧紧地握着手，这样我的灵感就永远不会枯竭。"
+        }
+      ],
+      "乳": [
+        {
+          "File": "motions/Start_01.motion3.json",
+          "Sound": "sounds/乳_00.wav",
+          "Text": "衣服好像有些紧呢，尤其是胸口的位置......"
+        },
+        {
+          "File": "motions/头_01.motion3.json",
+          "Sound": "sounds/乳_01.wav",
+          "Text": "其实除了校对文字，你也可以帮我梳妆打扮一下。"
+        }
+      ],
+      "下体": [
+        {
+          "File": "motions/Start_01.motion3.json",
+          "Sound": "sounds/下体_00.wav",
+          "Text": "真是那你没有办法……仅此一次哦。"
+        }
+      ],
+      "腿": [
+        {
+          "File": "motions/Start_00.motion3.json",
+          "Sound": "sounds/腿_00.wav",
+          "Text": "换上了这身衣服，也就意味着我成为名真正成熟的女性了吧......"
+        }
+      ]
+    }
+  },
+  "Groups": [
+    {
+      "Target": "Parameter",
+      "Name": "EyeBlink",
+      "Ids": [
+        "ParamEyeLOpen",
+        "ParamEyeROpen"
+      ]
+    },
+    {
+      "Target": "Parameter",
+      "Name": "LipSync",
+      "Ids": [
+        "ParamMouthOpenY"
+      ]
+    }
+  ],
+  "HitAreas": [
+    {
+      "Name": "头",
+      "Id": "H_qianfa1",
+      "Motion": "头"
+    },
+    {
+      "Name": "头#2",
+      "Id": "H_toushi2",
+      "Motion": "头",
+      "GroupName": "头"
+    },
+    {
+      "Name": "左手",
+      "Id": "Lhand_A5",
+      "Motion": "左手"
+    },
+    {
+      "Name": "右手",
+      "Id": "Rhand_A1",
+      "Motion": "右手"
+    },
+    {
+      "Name": "乳",
+      "Id": "Body6",
+      "Motion": "乳"
+    },
+    {
+      "Name": "乳#2",
+      "Id": "Body7",
+      "Motion": "乳",
+      "GroupName": "乳"
+    },
+    {
+      "Name": "下体",
+      "Id": "Body8",
+      "Motion": "下体"
+    },
+    {
+      "Name": "腿",
+      "Id": "R_foot2",
+      "Motion": "腿"
+    },
+    {
+      "Name": "腿#2",
+      "Id": "L_foot2",
+      "Motion": "腿",
+      "GroupName": "腿"
+    }
+  ],
+  "Controllers": {
+    "ParamHit": {},
+    "ParamLoop": {},
+    "KeyTrigger": {
+      "Items": [
+        {
+          "Input": 49,
+          "DownMtn": "戒指"
+        }
+      ],
+      "Enabled": true
+    },
+    "ParamTrigger": {},
+    "AreaTrigger": {},
+    "HandTrigger": {},
+    "EyeBlink": {
+      "MinInterval": 500,
+      "MaxInterval": 6000
+    },
+    "LipSync": {
+      "Gain": 5
+    },
+    "MouseTracking": {
+      "SmoothTime": 0.15,
+      "Enabled": true
+    },
+    "AutoBreath": {},
+    "ExtraMotion": {},
+    "Accelerometer": {},
+    "Microphone": {},
+    "Transform": {},
+    "FaceTracking": {
+      "Enabled": true
+    },
+    "HandTracking": {},
+    "ParamValue": {},
+    "PartOpacity": {},
+    "ArtmeshOpacity": {},
+    "ArtmeshColor": {},
+    "ArtmeshCulling": {
+      "DefaultMode": 0
+    },
+    "IntimacySystem": {}
+  }
+}

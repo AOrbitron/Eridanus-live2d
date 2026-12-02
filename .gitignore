@@ -1,7 +1,5 @@
 node_modules/
 dist/
-models/*
-!models/.gitkeep
 .env
 *.log
 user_config.json

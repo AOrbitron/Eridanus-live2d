@@ -3,6 +3,7 @@
 // - 内置纯 Node.js .wpk / .lpk 解包器，无需本地部署 Eridanus 后端或 Python
 // - 本地屏幕感知采集器，连接远程服务器时实时上传当前电脑画面给副驾驶
 const { app, BrowserWindow, ipcMain, screen, dialog, Menu, Tray, nativeImage, session } = require("electron");
+const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");
@@ -129,6 +130,14 @@ function findModelEntriesIn(dirPath) {
   return results;
 }
 
+function getBundledModelsDir() {
+  if (app.isPackaged && process.resourcesPath) {
+    const unpacked = path.join(process.resourcesPath, "app.asar.unpacked", "models");
+    if (fs.existsSync(unpacked)) return unpacked;
+  }
+  return path.join(__dirname, "models");
+}
+
 function listLocalModels(cfg) {
   const models = [];
   const seen = new Set();
@@ -154,7 +163,7 @@ function listLocalModels(cfg) {
   };
 
   scanRoot(getModelsDir(), "local");
-  scanRoot(path.join(__dirname, "models"), "bundled");
+  scanRoot(getBundledModelsDir(), "bundled");
   for (const custom of (cfg.custom_model_dirs || [])) {
     const found = findModelEntriesIn(custom);
     for (const entryPath of found) {
@@ -168,20 +177,92 @@ function listLocalModels(cfg) {
       });
     }
   }
+  // 优先默认选中内置「心核恒慕」，保证首次打开即显示完整形象
+  models.sort((a, b) => {
+    const pa = a.name.includes("心核恒慕") ? 0 : 1;
+    const pb = b.name.includes("心核恒慕") ? 0 : 1;
+    return pa - pb;
+  });
   return models;
 }
 
+const activeHeaderBridge = { host: "", origin: "", cookieName: "auth_token", token: "" };
+let headerBridgeInstalled = false;
+
+function ensureServerHeaderBridge() {
+  if (headerBridgeInstalled) return;
+  headerBridgeInstalled = true;
+  session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
+    const hdrs = { ...details.requestHeaders };
+    if (activeHeaderBridge.host && activeHeaderBridge.token) {
+      try {
+        const u = new URL(details.url);
+        if (u.host === activeHeaderBridge.host) {
+          if (activeHeaderBridge.origin) hdrs["Origin"] = activeHeaderBridge.origin;
+          hdrs["Authorization"] = `Bearer ${activeHeaderBridge.token}`;
+          hdrs["X-Auth-Token"] = activeHeaderBridge.token;
+          const cookiePair = `${activeHeaderBridge.cookieName}=${activeHeaderBridge.token}`;
+          const prevCookie = hdrs["Cookie"] || hdrs["cookie"] || "";
+          if (!prevCookie.includes(`${activeHeaderBridge.cookieName}=`)) {
+            hdrs["Cookie"] = prevCookie ? `${prevCookie}; ${cookiePair}` : cookiePair;
+          }
+        }
+      } catch (e) { /* ignore malformed URL */ }
+    }
+    callback({ requestHeaders: hdrs });
+  });
+}
+
 async function applyAuthCookieToSession(serverUrl, authMode, token) {
+  const base = normalizeServerUrl(serverUrl);
+  const cookieName = authMode === "live2d" ? "eridanus_live2d_auth" : "auth_token";
+  try {
+    const u = new URL(base);
+    activeHeaderBridge.host = u.host;
+    activeHeaderBridge.origin = u.origin;
+    activeHeaderBridge.cookieName = cookieName;
+    activeHeaderBridge.token = String(token || "");
+  } catch (e) { /* ignore */ }
+  ensureServerHeaderBridge();
+
   if (!token) return;
   try {
-    const cookieName = authMode === "live2d" ? "eridanus_live2d_auth" : "auth_token";
     await session.defaultSession.cookies.set({
-      url: normalizeServerUrl(serverUrl),
+      url: base,
       name: cookieName,
       value: token,
       path: "/",
     });
-  } catch (e) { /* ignore cookie failure when bearer is also used */ }
+  } catch (e) { /* ignore cookie failure when header bridge is active */ }
+}
+
+function sha3_256Hex(text) {
+  return crypto.createHash("sha3-256").update(String(text || ""), "utf8").digest("hex");
+}
+
+async function loginWebUIWithFallback(base, account, password) {
+  const rawPwd = String(password || "");
+  const isSha3Hex = /^[0-9a-f]{64}$/i.test(rawPwd);
+  const candidates = isSha3Hex ? [rawPwd] : [sha3_256Hex(rawPwd), rawPwd];
+  let lastErr = "WebUI 登录失败";
+
+  for (const pwdPayload of candidates) {
+    const resp = await fetch(`${base}/api/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ account: String(account || ""), password: pwdPayload }),
+    });
+    const text = await resp.text();
+    let data = {};
+    try { data = JSON.parse(text); } catch (e) { /* html/proxy error */ }
+    if (resp.ok && !data.error && data.auth_token) {
+      return { ok: true, token: data.auth_token };
+    }
+    lastErr = data.error
+      ? (data.error === "Failed" ? "账号或密码错误" : String(data.error))
+      : `WebUI 登录失败 (HTTP ${resp.status})`;
+  }
+  return { ok: false, error: lastErr };
 }
 
 async function authenticateAndProbe(params) {
@@ -190,24 +271,22 @@ async function authenticateAndProbe(params) {
   let token = String(params.auth_token || "").trim();
   const started = Date.now();
 
-  const headers = { "Content-Type": "application/json" };
-  if (authMode === "webui" && params.account !== undefined && params.password) {
-    const resp = await fetch(`${base}/api/login`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({ account: String(params.account || ""), password: String(params.password || "") }),
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok || data.error || !data.auth_token) {
-      return { ok: false, error: data.error || `WebUI 登录失败 (HTTP ${resp.status})` };
-    }
-    token = data.auth_token;
+  if (authMode === "webui" && (params.account || params.password)) {
+    const loginRes = await loginWebUIWithFallback(base, params.account, params.password);
+    if (!loginRes.ok) return loginRes;
+    token = loginRes.token;
   } else if (authMode === "live2d" && params.live2d_password !== undefined) {
     const resp = await fetch(`${base}/live2dchat/auth`, {
       method: "POST",
-      headers,
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ password: String(params.live2d_password || "") }),
     });
+    if (resp.status === 404 || resp.status === 405) {
+      return {
+        ok: false,
+        error: `服务端返回 HTTP ${resp.status}：远端尚未部署新版 /live2dchat 接口，请切换为「WebUI 账号 + 密码」登录`,
+      };
+    }
     const data = await resp.json().catch(() => ({}));
     if (!resp.ok || !data.ok) {
       return { ok: false, error: data.error || `Live2D 口令鉴权失败 (HTTP ${resp.status})` };
@@ -222,25 +301,40 @@ async function authenticateAndProbe(params) {
 
   await applyAuthCookieToSession(base, authMode, token);
 
+  const cookieName = authMode === "live2d" ? "eridanus_live2d_auth" : "auth_token";
   const probeHeaders = {};
   if (token) {
     probeHeaders["Authorization"] = `Bearer ${token}`;
     probeHeaders["X-Auth-Token"] = token;
+    probeHeaders["Cookie"] = `${cookieName}=${token}`;
   }
+
   const cfgResp = await fetch(`${base}/live2dchat/config?desktop=1`, { headers: probeHeaders });
   if (cfgResp.status === 401 || cfgResp.status === 403) {
     return { ok: false, error: "鉴权未通过 (401/403)，请检查账号密码或 Live2D 口令" };
   }
-  if (!cfgResp.ok) {
-    return { ok: false, error: `连接服务端失败 (HTTP ${cfgResp.status})` };
+  if (cfgResp.ok) {
+    const serverCfg = await cfgResp.json().catch(() => ({}));
+    return { ok: true, token, latencyMs: Date.now() - started, hasLive2dApi: true, serverConfig: serverCfg };
   }
-  const serverCfg = await cfgResp.json().catch(() => ({}));
-  return {
-    ok: true,
-    token,
-    latencyMs: Date.now() - started,
-    serverConfig: serverCfg,
-  };
+
+  // 兼容尚未更新 /live2dchat 路由的旧版公网 Eridanus：降级校验 WebUI @auth 接口
+  if (cfgResp.status === 404 || cfgResp.status === 405) {
+    const histResp = await fetch(`${base}/api/chat/get_history?start=0&end=0`, { headers: probeHeaders });
+    const histData = await histResp.json().catch(() => ({}));
+    if (histResp.ok && !histData.error) {
+      return {
+        ok: true,
+        token,
+        latencyMs: Date.now() - started,
+        hasLive2dApi: false,
+        warning: "已登录 WebUI！远端暂未更新 /live2dchat 接口，基础聊天可用（语音合成与动作控制需更新服务端）。",
+      };
+    }
+    return { ok: false, error: histData.error || `WebUI 鉴权校验失败 (HTTP ${histResp.status})` };
+  }
+
+  return { ok: false, error: `连接服务端失败 (HTTP ${cfgResp.status})` };
 }
 
 function createTrayIcon() {
@@ -310,9 +404,10 @@ const copilotThrottle = new ProactiveThrottle();
 
 function buildRendererState() {
   const localModels = listLocalModels(runtimeConfig);
-  let activeModel = localModels.find((m) => m.entryPath === runtimeConfig.current_model_id) || localModels[0] || null;
+  const activeModel = localModels.find((m) => m.entryPath === runtimeConfig.current_model_id) || localModels[0] || null;
   return {
     ...runtimeConfig,
+    current_model_id: activeModel ? activeModel.entryPath : "",
     server_url: normalizeServerUrl(runtimeConfig.server_url),
     local_models: localModels,
     active_local_model: activeModel,

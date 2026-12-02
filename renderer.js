@@ -508,6 +508,7 @@ async function synthesizeTTS(text) {
     })
   );
   if (!resp.ok) {
+    if (resp.status === 404 || resp.status === 405) return null;
     let errMsg = "HTTP " + resp.status;
     try {
       const j = await resp.json();
@@ -852,7 +853,9 @@ function setupSettingsUI() {
     const res = await HOST.testLogin({ ...form, auth_token: state.config && state.config.auth_token });
     if (res && res.ok) {
       state.config = res.state;
-      msgEl.textContent = `✅ 连接与鉴权成功（${res.latencyMs} ms）`;
+      msgEl.textContent = res.warning
+        ? `⚠️ ${res.warning}（${res.latencyMs} ms）`
+        : `✅ 连接与鉴权成功（${res.latencyMs} ms）`;
       reconnectWebui();
       if (!state.model && res.serverConfig && res.serverConfig.model_url) {
         await loadModel(apiUrl(res.serverConfig.model_url));
