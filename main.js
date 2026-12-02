@@ -9,6 +9,7 @@ const path = require("path");
 const zlib = require("zlib");
 const { extractWpkOrLpk } = require("./lib/wpk_unpacker");
 const { captureDesktopScreen, ProactiveThrottle } = require("./lib/screen_capture");
+const { sha3_256 } = require("./lib/sha3");
 
 // 允许无用户手势自动播放 Web Audio，确保主动观察与实时回复的 TTS 100% 自动出声
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
@@ -45,8 +46,8 @@ const DEFAULT_CONFIG = {
     copilot_interval_sec: 45,
   },
   window: {
-    width: 420,
-    height: 640,
+    width: 520,
+    height: 680,
     scale: 0.22,
     always_on_top: true,
     x: null,
@@ -237,7 +238,7 @@ async function applyAuthCookieToSession(serverUrl, authMode, token) {
 }
 
 function sha3_256Hex(text) {
-  return crypto.createHash("sha3-256").update(String(text || ""), "utf8").digest("hex");
+  return sha3_256(String(text || ""));
 }
 
 async function loginWebUIWithFallback(base, account, password) {
@@ -608,9 +609,9 @@ ipcMain.on("live2d:resize-window", (_event, reqW, reqH) => {
   if (!mainWindow) return;
   const b = mainWindow.getBounds();
   const wa = screen.getDisplayMatching(b).workArea;
-  const newW = Math.min(wa.width, Math.max(380, Math.round(reqW || targetSize.width)));
-  const newH = Math.min(wa.height, Math.max(480, Math.round(reqH || targetSize.height)));
-  if (newW === targetSize.width && newH === targetSize.height) return;
+  const newW = Math.min(wa.width, Math.max(520, Math.round(reqW || targetSize.width)));
+  const newH = Math.min(wa.height, Math.max(680, Math.round(reqH || targetSize.height)));
+  if (Math.abs(newW - targetSize.width) <= 12 && Math.abs(newH - targetSize.height) <= 12) return;
 
   const centerX = b.x + b.width / 2;
   const bottom = b.y + b.height;
@@ -621,7 +622,7 @@ ipcMain.on("live2d:resize-window", (_event, reqW, reqH) => {
   try {
     mainWindow.setBounds({ x: newX, y: newY, width: newW, height: newH });
   } finally {
-    setTimeout(() => { isProgrammaticResize = false; }, 60);
+    setTimeout(() => { isProgrammaticResize = false; }, 120);
   }
 });
 

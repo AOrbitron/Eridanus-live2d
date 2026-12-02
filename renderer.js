@@ -245,17 +245,17 @@ function syncDesktopWindowSizeToModel(immediate) {
   const im = state.model.internalModel;
   const natW = (im && im.width) || 1800;
   const natH = (im && im.height) || 2600;
-  const needW = Math.max(380, Math.round(natW * state.scale + 90));
-  const needH = Math.max(520, Math.round(natH * state.scale + 110));
-  const needsGrow = needW > window.innerWidth + 4 || needH > window.innerHeight + 4;
+  const needW = Math.max(520, Math.round(natW * state.scale + 90));
+  const needH = Math.max(680, Math.round(natH * state.scale + 110));
   if (_resizeWindowTimer) window.clearTimeout(_resizeWindowTimer);
-  if (immediate || needsGrow) {
+  if (immediate) {
     HOST.resizeWindow(needW, needH);
     return;
   }
+  // 滚轮缩放期间绝不触发 OS setBounds，停稳 260ms 后按需调整窗口尺寸，彻底消除界面抖动
   _resizeWindowTimer = window.setTimeout(() => {
     HOST.resizeWindow(needW, needH);
-  }, 180);
+  }, 260);
 }
 
 function resizeApp() {
@@ -802,6 +802,10 @@ function openSettingsModal(open) {
   const modal = document.getElementById("settings-modal");
   if (!modal) return;
   if (open) {
+    const panel = document.getElementById("l2d-controls");
+    const toggleBtn = document.getElementById("ctl-toggle");
+    if (panel) panel.classList.remove("open");
+    if (toggleBtn) toggleBtn.classList.remove("active");
     const c = state.config || {};
     document.getElementById("cfg-server-url").value = c.server_url || "http://127.0.0.1:5007";
     document.getElementById("cfg-auth-mode").value = c.auth_mode === "live2d" ? "live2d" : "webui";
