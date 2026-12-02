@@ -182,11 +182,13 @@ async function extractModelMetadata(model, url) {
 
   let hitAreas = [];
   let keyTriggers = [];
+  let hiddenParts = [];
   try {
     const resp = await fetch(url, fetchOpts());
     if (resp.ok) {
       const mjson = await resp.json();
       if (Array.isArray(mjson.HitAreas)) hitAreas = mjson.HitAreas;
+      if (Array.isArray(mjson.HiddenParts)) hiddenParts = mjson.HiddenParts.filter(Boolean);
       const fr = mjson.FileReferences || {};
       if (Array.isArray(fr.Motions)) {
         // ignore non-map
@@ -207,7 +209,7 @@ async function extractModelMetadata(model, url) {
     }
   } catch (e) { /* ignore metadata fetch error */ }
 
-  state.modelMeta = { expressions: exprNames, motions: motionGroups, hitAreas, keyTriggers };
+  state.modelMeta = { expressions: exprNames, motions: motionGroups, hitAreas, keyTriggers, hiddenParts };
 }
 
 function getIdleGroupName(mm) {
@@ -288,7 +290,13 @@ function installLipSyncHook(model) {
   if (!im || typeof im.on !== "function") return;
   const hook = () => {
     const core = im.coreModel;
-    if (!core || typeof core.setParameterValueById !== "function") return;
+    if (!core) return;
+    if (Array.isArray(state.modelMeta.hiddenParts) && typeof core.setPartOpacityById === "function") {
+      for (const pid of state.modelMeta.hiddenParts) {
+        try { core.setPartOpacityById(pid, 0); } catch (e) { /* ignore */ }
+      }
+    }
+    if (typeof core.setParameterValueById !== "function") return;
     if (!state.audioPlaying && state.currentMouthValue <= 0.005) return;
     const ids = state.lipSyncIds && state.lipSyncIds.length ? state.lipSyncIds : ["ParamMouthOpenY"];
     for (const id of ids) {
@@ -597,6 +605,36 @@ async function playMotionWithMedia(group, forcedIndex, allowNativeMedia) {
   return true;
 }
 
+let _lastTouchAiTs = 0;
+
+function formatTouchInteractionPrompt(areaLabel, motionGroup) {
+  const key = String(areaLabel || motionGroup || "").trim();
+  if (/头|摸头/.test(key)) return "（主人在桌面轻轻摸了摸你的头）";
+  if (/左手/.test(key)) return "（主人在桌面轻轻牵住了你的左手）";
+  if (/右手/.test(key)) return "（主人在桌面轻轻碰了碰你的右手）";
+  if (/胸|乳/.test(key)) return "（主人在桌面戳了戳你的胸口）";
+  if (/腿/.test(key)) return "（主人在桌面轻轻碰了碰你的腿）";
+  if (/下体/.test(key)) return "（主人在桌面触碰到了你的敏感部位）";
+  if (key) return `（主人在桌面互动，碰了碰你的「${key}」）`;
+  return "（主人在桌面轻轻戳了戳你）";
+}
+
+function triggerAiTouchInteraction(areaLabel, motionGroup) {
+  const ws = state.webuiWs;
+  if (!ws || ws.readyState !== WebSocket.OPEN) return;
+  const now = Date.now();
+  if (now - _lastTouchAiTs < 3000) return;
+  _lastTouchAiTs = now;
+  const text = formatTouchInteractionPrompt(areaLabel, motionGroup);
+  const payload = [
+    { msg_id: now, copilot: false },
+    { type: "at", data: { qq: "1000000", name: "Eridanus" } },
+    { type: "text", data: { text } },
+  ];
+  ws.send(JSON.stringify(payload));
+  addHistory("user", "text", text);
+}
+
 function handleModelTap(clientX, clientY) {
   if (!state.model || !state.interaction.hit_areas) return;
   let hits = [];
@@ -605,17 +643,25 @@ function handleModelTap(clientX, clientY) {
     const defs = state.modelMeta.hitAreas || [];
     for (const hitName of hits) {
       const def = defs.find((d) => d && d.Name === hitName);
+      const areaLabel = (def && (def.GroupName || def.Name)) || hitName;
       const motionGroup = (def && (def.Motion || def.GroupName || def.Name)) || hitName;
       if (state.modelMeta.motions && state.modelMeta.motions[motionGroup]) {
         playMotionWithMedia(motionGroup);
+        triggerAiTouchInteraction(areaLabel, motionGroup);
         return;
       }
+      triggerAiTouchInteraction(areaLabel, motionGroup);
+      return;
     }
   }
   if (!hits.length && !isOpaqueModelPixel(clientX, clientY)) return;
   const nonIdle = Object.keys(state.modelMeta.motions || {}).filter((k) => k !== "Idle");
   if (nonIdle.length) {
-    playMotionWithMedia(nonIdle[Math.floor(Math.random() * nonIdle.length)]);
+    const pick = nonIdle[Math.floor(Math.random() * nonIdle.length)];
+    playMotionWithMedia(pick);
+    triggerAiTouchInteraction("", pick);
+  } else {
+    triggerAiTouchInteraction("", "");
   }
 }
 
