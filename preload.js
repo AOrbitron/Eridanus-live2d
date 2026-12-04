@@ -5,6 +5,7 @@ contextBridge.exposeInMainWorld("desktop", {
   getConfig: () => ipcRenderer.invoke("live2d:get-config"),
   saveConfig: (patch) => ipcRenderer.invoke("live2d:save-config", patch),
   testLogin: (params) => ipcRenderer.invoke("live2d:test-login", params),
+  silentRelogin: () => ipcRenderer.invoke("live2d:silent-relogin"),
   importWpk: (optionalPath) => ipcRenderer.invoke("live2d:import-wpk", optionalPath),
   importFolder: () => ipcRenderer.invoke("live2d:import-folder"),
   setLocalModel: (entryPath) => ipcRenderer.invoke("live2d:set-local-model", entryPath),

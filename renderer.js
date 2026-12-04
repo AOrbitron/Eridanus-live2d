@@ -1789,7 +1789,17 @@ function restartProactiveCopilotLoop() {
 
 let _wsGen = 0;
 let _wsReconnectTimer = 0;
+let _wsHeartbeatTimer = 0;
+let _wsLastReloginAt = 0;
+let _wsAuthWarnShown = false;
 const _recentBotFrames = new Map();
+
+function _stopWsHeartbeat() {
+  if (_wsHeartbeatTimer) {
+    window.clearInterval(_wsHeartbeatTimer);
+    _wsHeartbeatTimer = 0;
+  }
+}
 
 function _isDuplicateBotFrame(m, segs) {
   const now = Date.now();
@@ -1803,6 +1813,8 @@ function _isDuplicateBotFrame(m, segs) {
 }
 
 function reconnectWebui() {
+  _wsAuthWarnShown = false;
+  _stopWsHeartbeat();
   if (_wsReconnectTimer) {
     window.clearTimeout(_wsReconnectTimer);
     _wsReconnectTimer = 0;
@@ -1821,6 +1833,7 @@ function reconnectWebui() {
 }
 
 function connectWebui() {
+  _stopWsHeartbeat();
   if (_wsReconnectTimer) {
     window.clearTimeout(_wsReconnectTimer);
     _wsReconnectTimer = 0;
@@ -1835,17 +1848,32 @@ function connectWebui() {
     try { old.close(); } catch (e) { /* ignore */ }
   }
   const gen = ++_wsGen;
-  const base = serverBase();
-  const wsBase = base.replace(/^https:/i, "wss:").replace(/^http:/i, "ws:");
-  const url = appendAuthQuery(`${wsBase}/api/ws`);
+  let unauthStreak = 0;
+  let backoffMs = 2500;
 
   const connect = () => {
     if (gen !== _wsGen) return;
+    const base = serverBase();
+    const wsBase = base.replace(/^https:/i, "wss:").replace(/^http:/i, "ws:");
+    const url = appendAuthQuery(`${wsBase}/api/ws`);
+    let opened = false;
     const ws = new WebSocket(url);
     state.webuiWs = ws;
     ws.onopen = () => {
       if (gen !== _wsGen) { try { ws.close(); } catch (e) { /* ignore */ } return; }
+      opened = true;
+      unauthStreak = 0;
+      backoffMs = 2500;
+      _wsAuthWarnShown = false;
       console.log("[live2d] 已连接 Eridanus /api/ws");
+      _stopWsHeartbeat();
+      _wsHeartbeatTimer = window.setInterval(() => {
+        if (gen !== _wsGen || state.webuiWs !== ws || ws.readyState !== WebSocket.OPEN) {
+          _stopWsHeartbeat();
+          return;
+        }
+        try { ws.send(JSON.stringify({ action: "ping", ts: Date.now() })); } catch (e) { /* ignore */ }
+      }, 25000);
     };
     ws.onmessage = (msg) => {
       if (gen !== _wsGen) return;
@@ -1853,10 +1881,42 @@ function connectWebui() {
       try { frame = JSON.parse(msg.data); } catch (err) { return; }
       handleWebuiFrame(frame);
     };
-    ws.onclose = () => {
+    ws.onclose = async (ev) => {
       if (gen !== _wsGen) return;
+      _stopWsHeartbeat();
       if (state.webuiWs === ws) state.webuiWs = null;
-      _wsReconnectTimer = window.setTimeout(connect, 2500);
+      const code = ev && typeof ev.code === "number" ? ev.code : 0;
+      const likelyAuthFail = code === 1008 || (!opened && ++unauthStreak >= 2);
+      if (likelyAuthFail && typeof HOST.silentRelogin === "function") {
+        const now = Date.now();
+        if (now - _wsLastReloginAt >= 8000) {
+          _wsLastReloginAt = now;
+          console.info("[live2d] WebSocket 鉴权失效，尝试自动静默续签…");
+          const rel = await HOST.silentRelogin().catch(() => null);
+          if (gen !== _wsGen) return;
+          if (rel && rel.ok && rel.state) {
+            state.config = rel.state;
+            unauthStreak = 0;
+            backoffMs = 2500;
+            console.info("[live2d] 自动静默续签成功，立即重连 /api/ws");
+            _wsReconnectTimer = window.setTimeout(connect, 300);
+            return;
+          }
+          if (rel && rel.noCredentials) {
+            if (!_wsAuthWarnShown) {
+              _wsAuthWarnShown = true;
+              showBubble("登录会话已过期，请在 ⚙ 重新登录（勾选记住密码可自动无感续签）", 6000);
+            }
+            backoffMs = Math.min(60000, Math.max(15000, backoffMs * 2));
+            _wsReconnectTimer = window.setTimeout(connect, backoffMs);
+            return;
+          }
+        }
+        backoffMs = Math.min(30000, Math.round(backoffMs * 1.8));
+      } else {
+        backoffMs = opened ? 2500 : Math.min(15000, Math.round(backoffMs * 1.5));
+      }
+      _wsReconnectTimer = window.setTimeout(connect, backoffMs);
     };
     ws.onerror = () => {
       try { ws.close(); } catch (e) { /* ignore */ }
@@ -1867,6 +1927,7 @@ function connectWebui() {
 
 function handleWebuiFrame(t) {
   if (!t || typeof t !== "object") return;
+  if (t.action === "pong" || t.action === "ping") return;
   if (t.action === "live2d_control") {
     const p = t.params || {};
     if (p.reset_expression) {

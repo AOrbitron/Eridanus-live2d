@@ -213,9 +213,13 @@ function ensureServerHeaderBridge() {
           hdrs["X-Auth-Token"] = activeHeaderBridge.token;
           const cookiePair = `${activeHeaderBridge.cookieName}=${activeHeaderBridge.token}`;
           const prevCookie = hdrs["Cookie"] || hdrs["cookie"] || "";
-          if (!prevCookie.includes(`${activeHeaderBridge.cookieName}=`)) {
-            hdrs["Cookie"] = prevCookie ? `${prevCookie}; ${cookiePair}` : cookiePair;
-          }
+          delete hdrs["cookie"];
+          const filtered = prevCookie
+            .split(";")
+            .map((p) => p.trim())
+            .filter((p) => p && !p.startsWith(`${activeHeaderBridge.cookieName}=`));
+          filtered.push(cookiePair);
+          hdrs["Cookie"] = filtered.join("; ");
         }
       } catch (e) { /* ignore malformed URL */ }
     }
@@ -562,6 +566,41 @@ ipcMain.handle("live2d:test-login", async (_event, params) => {
   } catch (err) {
     return { ok: false, error: err && err.message ? err.message : String(err) };
   }
+});
+
+let silentReloginInflight = null;
+ipcMain.handle("live2d:silent-relogin", async () => {
+  if (silentReloginInflight) return await silentReloginInflight;
+  const authMode = runtimeConfig.auth_mode === "live2d" ? "live2d" : "webui";
+  const hasCreds = authMode === "live2d"
+    ? Boolean(runtimeConfig.live2d_password)
+    : Boolean(runtimeConfig.account && runtimeConfig.password);
+  if (!hasCreds) {
+    return { ok: false, noCredentials: true, error: "未保存登录凭据" };
+  }
+  silentReloginInflight = (async () => {
+    try {
+      const res = await authenticateAndProbe({
+        server_url: runtimeConfig.server_url,
+        auth_mode: authMode,
+        account: runtimeConfig.account,
+        password: runtimeConfig.password,
+        live2d_password: runtimeConfig.live2d_password,
+        auth_token: "",
+      });
+      if (res && res.ok && res.token) {
+        runtimeConfig = saveConfig(mergeConfig(runtimeConfig, { auth_token: res.token }));
+        await applyAuthCookieToSession(runtimeConfig.server_url, authMode, res.token);
+        return { ok: true, state: buildRendererState() };
+      }
+      return { ok: false, error: (res && res.error) || "静默续签失败" };
+    } catch (err) {
+      return { ok: false, error: err && err.message ? err.message : String(err) };
+    } finally {
+      silentReloginInflight = null;
+    }
+  })();
+  return await silentReloginInflight;
 });
 
 ipcMain.handle("live2d:import-wpk", async (_event, optionalPath) => {
