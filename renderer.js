@@ -59,6 +59,7 @@ const state = {
   audioQueue: [],
   audioPlaying: false,
   activeSource: null,
+  activeStreamSources: new Set(),
   modelMeta: { expressions: [], motions: {}, hitAreas: [], keyTriggers: [] },
   motionCursor: {},
   copilotTimer: 0,
@@ -497,6 +498,12 @@ function stopCurrentAudio() {
     try { state.activeSource.stop(); } catch (e) { /* ignore */ }
     state.activeSource = null;
   }
+  if (state.activeStreamSources && state.activeStreamSources.size) {
+    for (const s of state.activeStreamSources) {
+      try { s.stop(); } catch (e) { /* ignore */ }
+    }
+    state.activeStreamSources.clear();
+  }
   state.currentMouthValue = 0;
 }
 
@@ -602,21 +609,210 @@ function stripParenthetical(text) {
     .trim();
 }
 
-async function synthesizeTTS(text) {
+function pcm16ToFloat32(bytes) {
+  const sampleCount = Math.floor(bytes.byteLength / 2);
+  const out = new Float32Array(sampleCount);
+  const view = new DataView(bytes.buffer, bytes.byteOffset, sampleCount * 2);
+  for (let i = 0; i < sampleCount; i += 1) {
+    out[i] = view.getInt16(i * 2, true) / 32768;
+  }
+  return out;
+}
+
+async function playPcmStream(resp, sampleRate, channels, gen) {
+  if (!resp || !resp.body || state.muted || gen !== _ttsGen) return;
+  let ctx;
+  try {
+    ctx = ensureAudioContext();
+    if (!ctx) return;
+    if (ctx.state === "suspended") await ctx.resume();
+  } catch (err) {
+    console.error("[live2d] 流式音频上下文初始化失败:", err);
+    return;
+  }
+
+  const sr = clamp(Number(sampleRate) || 24000, 8000, 96000);
+  const ch = clamp(Number(channels) || 1, 1, 2);
+  const bytesPerFrame = 2 * ch;
+  const analyser = ctx.createAnalyser();
+  analyser.fftSize = 256;
+  if (state.gainNode) {
+    state.gainNode.gain.value = state.muted ? 0 : clamp(Number(state.volume), 0, 1);
+    analyser.connect(state.gainNode);
+  } else {
+    analyser.connect(ctx.destination);
+  }
+
+  const data = new Uint8Array(analyser.frequencyBinCount);
+  let raf = 0;
+  let rafStarted = false;
+  const startLipTick = () => {
+    if (rafStarted) return;
+    rafStarted = true;
+    const tick = () => {
+      if (gen !== _ttsGen || state.muted) {
+        state.currentMouthValue = 0;
+        return;
+      }
+      analyser.getByteFrequencyData(data);
+      let sum = 0;
+      for (let i = 0; i < data.length; i += 1) sum += data[i];
+      const avg = sum / data.length / 255;
+      state.currentMouthValue = smooth(state.currentMouthValue, clamp(avg * 1.9, 0, 1), 0.5);
+      raf = window.requestAnimationFrame(tick);
+    };
+    tick();
+  };
+
+  const reader = resp.body.getReader();
+  let leftover = new Uint8Array(0);
+  let nextPlayTime = 0;
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (gen !== _ttsGen || state.muted) {
+        try { await reader.cancel(); } catch (e) { /* ignore */ }
+        return;
+      }
+      if (!value || !value.byteLength) continue;
+
+      let merged;
+      if (leftover.byteLength) {
+        merged = new Uint8Array(leftover.byteLength + value.byteLength);
+        merged.set(leftover, 0);
+        merged.set(value, leftover.byteLength);
+      } else {
+        merged = value;
+      }
+
+      const alignedLen = merged.byteLength - (merged.byteLength % bytesPerFrame);
+      leftover = merged.slice(alignedLen);
+      if (alignedLen < bytesPerFrame) continue;
+
+      const pcmChunk = merged.subarray(0, alignedLen);
+      const floats = pcm16ToFloat32(pcmChunk);
+      const frames = Math.floor(floats.length / ch);
+      if (frames <= 0) continue;
+
+      const audioBuf = ctx.createBuffer(ch, frames, sr);
+      if (ch === 1) {
+        audioBuf.getChannelData(0).set(floats);
+      } else {
+        for (let c = 0; c < ch; c += 1) {
+          const dst = audioBuf.getChannelData(c);
+          for (let i = 0; i < frames; i += 1) dst[i] = floats[i * ch + c];
+        }
+      }
+
+      const src = ctx.createBufferSource();
+      src.buffer = audioBuf;
+      src.connect(analyser);
+      const startAt = Math.max(ctx.currentTime + 0.03, nextPlayTime);
+      nextPlayTime = startAt + audioBuf.duration;
+      state.activeStreamSources.add(src);
+      src.onended = () => {
+        state.activeStreamSources.delete(src);
+      };
+      src.start(startAt);
+      startLipTick();
+
+      if (bubbleEl.classList.contains("visible")) {
+        const remainMs = Math.max(0, Math.round((nextPlayTime - ctx.currentTime) * 1000)) + 2400;
+        _extendBubbleTimeout(remainMs);
+      }
+    }
+
+    if (nextPlayTime > ctx.currentTime && gen === _ttsGen && !state.muted) {
+      await new Promise((resolve) => {
+        const check = () => {
+          if (gen !== _ttsGen || state.muted || ctx.currentTime >= nextPlayTime - 0.01) {
+            resolve();
+            return;
+          }
+          window.setTimeout(check, 40);
+        };
+        check();
+      });
+    }
+  } finally {
+    if (raf) window.cancelAnimationFrame(raf);
+    try { analyser.disconnect(); } catch (e) { /* ignore */ }
+    state.currentMouthValue = 0;
+  }
+}
+
+async function playTTSResponse(resp, gen) {
+  if (!resp || state.muted || gen !== _ttsGen) return;
+  const ct = (resp.headers.get("content-type") || "").toLowerCase();
+  const fmt = (resp.headers.get("x-audio-format") || "").toLowerCase();
+  if (resp.body && (ct.includes("audio/pcm") || fmt === "pcm_s16le")) {
+    const sr = Number(resp.headers.get("x-audio-sample-rate")) || 24000;
+    const ch = Number(resp.headers.get("x-audio-channels")) || 1;
+    await playPcmStream(resp, sr, ch, gen);
+    return;
+  }
+  const buf = await resp.arrayBuffer();
+  if (buf && gen === _ttsGen && !state.muted) {
+    await playOneBuffer(buf);
+  }
+}
+
+async function requestTTSStream(text) {
   if (state.muted) return null;
   const cfg = (state.config && state.config.tts) || {};
   if (cfg.enable === false) return null;
   const t = String(text || "").trim();
   if (!t) return null;
 
-  const resp = await fetch(
-    apiUrl("/live2dchat/tts"),
+  const directUrl = String(cfg.direct_url || "").trim().replace(/\/+$/, "");
+  if (directUrl) {
+    const headers = { "Content-Type": "application/json" };
+    const apiKey = String(cfg.api_key || "").trim();
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+    const spk = String(cfg.speaker || "达妮娅").trim() || "达妮娅";
+    const resp = await fetch(`${directUrl}/v1/audio/speech`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model: "breeze-tts-2",
+        input: t,
+        speaker: spk,
+        voice: spk,
+        response_format: "pcm",
+        stream: true,
+      }),
+    });
+    if (!resp.ok) {
+      let errMsg = "HTTP " + resp.status;
+      try {
+        const j = await resp.json();
+        if (j && (j.detail || (j.error && j.error.message))) errMsg = j.detail || j.error.message;
+      } catch (e) { /* ignore */ }
+      throw new Error(`BreezeTTS 直连失败: ${errMsg}`);
+    }
+    return resp;
+  }
+
+  let resp = await fetch(
+    apiUrl("/live2dchat/tts/stream"),
     fetchOpts({
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ text: t, speaker: cfg.speaker || "" }),
     })
   );
+  if (resp.status === 404 || resp.status === 405) {
+    resp = await fetch(
+      apiUrl("/live2dchat/tts"),
+      fetchOpts({
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: t, speaker: cfg.speaker || "" }),
+      })
+    );
+  }
   if (!resp.ok) {
     if (resp.status === 404 || resp.status === 405) return null;
     let errMsg = "HTTP " + resp.status;
@@ -626,7 +822,7 @@ async function synthesizeTTS(text) {
     } catch (e) { /* ignore */ }
     throw new Error(errMsg);
   }
-  return await resp.arrayBuffer();
+  return resp;
 }
 
 // ---------- 气泡（侧边锚定防乱飘 + 同轮多句合并 + 避让面部） ----------
@@ -1276,6 +1472,13 @@ function openSettingsModal(open) {
     document.getElementById("cfg-password").value = c.password || "";
     document.getElementById("cfg-l2d-password").value = c.live2d_password || "";
     document.getElementById("cfg-remember").checked = Boolean(c.remember_credentials);
+    const ttsCfg = c.tts || {};
+    const directEl = document.getElementById("cfg-tts-direct-url");
+    const keyEl = document.getElementById("cfg-tts-api-key");
+    const spkEl = document.getElementById("cfg-tts-speaker");
+    if (directEl) directEl.value = ttsCfg.direct_url || "";
+    if (keyEl) keyEl.value = ttsCfg.api_key || "";
+    if (spkEl) spkEl.value = ttsCfg.speaker || "";
     syncAuthFieldsVisibility();
     modal.classList.add("open");
   } else {
@@ -1305,6 +1508,12 @@ function setupSettingsUI() {
     password: document.getElementById("cfg-password").value,
     live2d_password: document.getElementById("cfg-l2d-password").value,
     remember_credentials: document.getElementById("cfg-remember").checked,
+    tts: {
+      ...((state.config && state.config.tts) || {}),
+      direct_url: (document.getElementById("cfg-tts-direct-url")?.value || "").trim(),
+      api_key: (document.getElementById("cfg-tts-api-key")?.value || "").trim(),
+      speaker: (document.getElementById("cfg-tts-speaker")?.value || "").trim(),
+    },
   });
 
   document.getElementById("cfg-save-btn").addEventListener("click", async () => {
@@ -1739,13 +1948,13 @@ async function renderBotSegments(segments) {
     let ttsPromise = Promise.resolve();
     if (speakText) {
       const myGen = _ttsGen;
-      const synthPromise = synthesizeTTS(speakText);
-      // 保留并发合成速度，同时通过单调顺序链严格按消息到达顺序入队播放（杜绝短句后发先至倒叙播放）
+      const respPromise = requestTTSStream(speakText);
+      // 保留并发首包预取速度，同时通过单调顺序链严格按消息到达顺序流式播放（边收边播 + 不倒叙）
       ttsPromise = (_ttsOrderChain = _ttsOrderChain
         .catch(() => {})
         .then(async () => {
-          const buf = await synthPromise;
-          if (buf && myGen === _ttsGen && !state.muted) playAudioBuffer(buf, false);
+          const resp = await respPromise;
+          if (resp && myGen === _ttsGen && !state.muted) await playTTSResponse(resp, myGen);
         })
         .catch((e) => {
           console.error("[live2d] TTS 合成失败:", e);

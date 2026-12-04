@@ -34,6 +34,8 @@ const DEFAULT_CONFIG = {
     enable: true,
     speaker: "",
     volume: 1.0,
+    direct_url: "",
+    api_key: "",
   },
   interaction: {
     gaze_tracking: true,

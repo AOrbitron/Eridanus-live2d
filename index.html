@@ -450,6 +450,19 @@
         <input id="cfg-remember" type="checkbox" />
         在本机记住账号密码（仅保存于当前用户 AppData）
       </label>
+      <hr style="border:none; border-top:1px solid rgba(255,255,255,0.12); width:100%; margin:2px 0;" />
+      <label>
+        BreezeTTS 流式直连地址（可选，留空走 Eridanus 流式代理）
+        <input id="cfg-tts-direct-url" type="text" placeholder="例如 http://your-tts-host:3529（留空默认服务端代理）" />
+      </label>
+      <label>
+        BreezeTTS API Key（可选，服务端带鉴权时填写）
+        <input id="cfg-tts-api-key" type="password" placeholder="留空表示无密钥或走服务端代理" />
+      </label>
+      <label>
+        语音音色 Speaker（可选，默认达妮娅）
+        <input id="cfg-tts-speaker" type="text" placeholder="留空默认服务端配置音色" />
+      </label>
       <div class="btn-row">
         <button id="cfg-test-btn">🔐 登录并测试连接</button>
         <button id="cfg-save-btn" class="sec">仅保存设置</button>
