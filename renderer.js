@@ -1119,7 +1119,7 @@ function getChatMode() {
 
 function buildOutboundPayload(text, extraMeta) {
   const mode = getChatMode();
-  const meta = { msg_id: Date.now(), chat_mode: mode, ...(extraMeta || {}) };
+  const meta = { msg_id: Date.now(), chat_mode: mode, live2d: true, ...(extraMeta || {}) };
   if (mode === "group") {
     return [
       meta,
