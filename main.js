@@ -33,6 +33,7 @@ const DEFAULT_CONFIG = {
   tts: {
     enable: true,
     speaker: "",
+    volume: 1.0,
   },
   interaction: {
     gaze_tracking: true,
@@ -441,7 +442,7 @@ function createWindow() {
     hasShadow: false,
     fullscreenable: false,
     maximizable: false,
-    minimizable: false,
+    minimizable: true,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -485,9 +486,19 @@ function createTray() {
     tray = new Tray(createTrayIcon());
     tray.setToolTip("Eridanus Live2D");
     const menu = Menu.buildFromTemplate([
+      {
+        label: "👁 显示 / 隐藏桌宠",
+        click: () => {
+          if (!mainWindow) return;
+          if (mainWindow.isVisible()) mainWindow.hide();
+          else { mainWindow.show(); mainWindow.focus(); }
+        },
+      },
+      { type: "separator" },
       { label: "🌐 服务器与鉴权设置", click: () => sendMenuAction({ type: "open-settings" }) },
       { label: "📦 导入 .wpk / .lpk 模型", click: () => sendMenuAction({ type: "import-wpk" }) },
       { label: "🎛 切换控制面板", click: () => sendMenuAction({ type: "toggle-controls" }) },
+      { label: "🔧 显示 / 隐藏底部工具栏", click: () => sendMenuAction({ type: "toggle-toolbar" }) },
       {
         label: "📍 重置窗口到右下角",
         click: () => {
@@ -504,7 +515,9 @@ function createTray() {
     ]);
     tray.setContextMenu(menu);
     tray.on("click", () => {
-      if (mainWindow) mainWindow.show();
+      if (!mainWindow) return;
+      if (mainWindow.isVisible()) mainWindow.hide();
+      else { mainWindow.show(); mainWindow.focus(); }
     });
   } catch (err) {
     console.warn("[live2d] Tray 创建失败:", err.message);
@@ -632,6 +645,10 @@ ipcMain.on("live2d:set-ignore", (_event, ignore) => {
   mainWindow.setIgnoreMouseEvents(Boolean(ignore), { forward: true });
 });
 
+ipcMain.on("live2d:hide", () => {
+  if (mainWindow) mainWindow.hide();
+});
+
 ipcMain.on("live2d:quit", () => app.quit());
 
 ipcMain.handle("live2d:save-bytes", async (_event, name, bytes) => {
@@ -677,6 +694,7 @@ ipcMain.on("live2d:context-menu", (_event, menuState) => {
       click: () => sendMenuAction({ type: "toggle-copilot-proactive" }),
     },
     { label: "👀 立即看一眼屏幕", click: () => sendMenuAction({ type: "copilot-observe-now" }) },
+    { label: st.toolbarHidden ? "🔧 显示底部工具栏" : "🔧 隐藏底部工具栏", click: () => sendMenuAction({ type: "toggle-toolbar" }) },
     { label: "🎛 切换控制面板", click: () => sendMenuAction({ type: "toggle-controls" }) },
     { type: "separator" },
   ];
@@ -715,6 +733,7 @@ ipcMain.on("live2d:context-menu", (_event, menuState) => {
   template.push(
     { type: "separator" },
     { label: "重置姿态", click: () => sendMenuAction({ type: "reset-pose" }) },
+    { label: "最小化隐藏到托盘", click: () => { if (mainWindow) mainWindow.hide(); } },
     { label: "关闭桌宠", click: () => app.quit() }
   );
 

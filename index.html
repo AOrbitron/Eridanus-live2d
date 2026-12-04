@@ -333,6 +333,43 @@
       max-width: 72%;
       word-break: break-word;
     }
+    #l2d-controls .vol-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.5px;
+      color: #d7e2f8;
+      padding: 2px 2px;
+    }
+    #l2d-controls .vol-row input[type="range"] {
+      flex: 1;
+      accent-color: #6e9bff;
+      cursor: pointer;
+      height: 4px;
+    }
+    #chat-bar.hidden { display: none; }
+    #bar-restore-btn {
+      position: absolute;
+      left: 50%;
+      bottom: 6px;
+      transform: translateX(-50%);
+      height: 22px;
+      padding: 0 11px;
+      border: none;
+      border-radius: 999px;
+      background: rgba(20, 22, 28, 0.58);
+      color: rgba(255, 255, 255, 0.88);
+      font-size: 11px;
+      cursor: pointer;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 7;
+      opacity: 0.4;
+      transition: opacity 0.18s ease, background 0.18s ease;
+    }
+    #bar-restore-btn.visible { display: inline-flex; }
+    #bar-restore-btn:hover { opacity: 0.98; background: rgba(110, 155, 255, 0.92); }
   </style>
 </head>
 <body>
@@ -351,6 +388,10 @@
     <div class="row">
       <button id="toggle-gaze">视线跟随</button>
       <button id="toggle-mute">语音开启</button>
+    </div>
+    <div class="vol-row" title="实时调节语音音量">
+      <span id="volume-label">🔊 音量 100%</span>
+      <input id="volume-slider" type="range" min="0" max="100" step="5" value="100" />
     </div>
     <button id="toggle-suppress-media">✓ 屏蔽原模语音/台词</button>
     <button id="toggle-chat-mode" title="切换私聊模式（共享QQ私聊上下文）或群聊模式（适合触发纯指令）">✓ 私聊模式（共享QQ私聊）</button>
@@ -425,12 +466,16 @@
     </div>
   </div>
 
+  <button id="bar-restore-btn" title="展开底部工具栏">▴ 工具栏</button>
+
   <div id="chat-bar">
     <input id="chat-input" type="text" placeholder="聊点什么…（回车发送）" />
     <button id="chat-send" class="bar-btn">发送</button>
     <button id="ctl-toggle" class="bar-btn ghost" title="设置与模型控制">⚙</button>
     <button id="copilot-observe" class="bar-btn ghost" title="让她看一眼当前电脑屏幕并做出反应">👀</button>
     <button id="history-toggle" class="bar-btn ghost" title="历史记录">📜</button>
+    <button id="hide-bar-btn" class="bar-btn ghost" title="隐藏底部工具栏">▾</button>
+    <button id="min-btn" class="bar-btn ghost" title="最小化隐藏到托盘（点击托盘图标恢复）">−</button>
     <button id="quit-btn" class="bar-btn ghost" title="关闭桌宠">✕</button>
   </div>
 

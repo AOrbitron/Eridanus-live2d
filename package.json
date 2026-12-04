@@ -1,6 +1,6 @@
 {
   "name": "eridanus-live2d",
-  "version": "1.0.8",
+  "version": "1.0.9",
   "private": true,
   "description": "Standalone Eridanus Live2D Desktop Pet & Remote Copilot Client",
   "main": "main.js",
