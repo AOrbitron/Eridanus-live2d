@@ -93,6 +93,11 @@ function loadConfig() {
 
 function saveConfig(cfg) {
   const clean = mergeConfig(DEFAULT_CONFIG, cfg);
+  if (clean.tts && clean.tts.direct_url) {
+    let du = String(clean.tts.direct_url).trim().replace(/\/+$/, "");
+    if (du && !/^https?:\/\//i.test(du)) du = "http://" + du;
+    clean.tts.direct_url = du;
+  }
   const toPersist = mergeConfig(clean, {});
   if (!toPersist.remember_credentials) {
     toPersist.password = "";
@@ -549,6 +554,7 @@ ipcMain.handle("live2d:test-login", async (_event, params) => {
           live2d_password: params.live2d_password ?? runtimeConfig.live2d_password,
           remember_credentials: Boolean(params.remember_credentials),
           auth_token: res.token || runtimeConfig.auth_token,
+          ...(params && params.tts && typeof params.tts === "object" ? { tts: params.tts } : {}),
         })
       );
     }

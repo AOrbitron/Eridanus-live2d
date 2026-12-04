@@ -709,7 +709,7 @@ async function playPcmStream(resp, sampleRate, channels, gen) {
       const src = ctx.createBufferSource();
       src.buffer = audioBuf;
       src.connect(analyser);
-      const startAt = Math.max(ctx.currentTime + 0.03, nextPlayTime);
+      const startAt = Math.max(ctx.currentTime + 0.06, nextPlayTime);
       nextPlayTime = startAt + audioBuf.duration;
       state.activeStreamSources.add(src);
       src.onended = () => {
@@ -766,7 +766,9 @@ async function requestTTSStream(text) {
   const t = String(text || "").trim();
   if (!t) return null;
 
-  const directUrl = String(cfg.direct_url || "").trim().replace(/\/+$/, "");
+  let directUrl = String(cfg.direct_url || "").trim().replace(/\/+$/, "");
+  if (directUrl && !/^https?:\/\//i.test(directUrl)) directUrl = "http://" + directUrl;
+  const t0 = performance.now();
   if (directUrl) {
     const headers = { "Content-Type": "application/json" };
     const apiKey = String(cfg.api_key || "").trim();
@@ -792,6 +794,7 @@ async function requestTTSStream(text) {
       } catch (e) { /* ignore */ }
       throw new Error(`BreezeTTS 直连失败: ${errMsg}`);
     }
+    console.info(`[live2d] TTS 流式直连响应头: ${Math.round(performance.now() - t0)}ms (${directUrl})`);
     return resp;
   }
 
@@ -1519,7 +1522,10 @@ function setupSettingsUI() {
   document.getElementById("cfg-save-btn").addEventListener("click", async () => {
     const form = collectForm();
     state.config = await HOST.saveConfig(form);
-    msgEl.textContent = "已保存配置，正在重新连接…";
+    const du = state.config && state.config.tts && state.config.tts.direct_url;
+    msgEl.textContent = du
+      ? `✅ 已保存（BreezeTTS 流式直连：${du}），正在重连…`
+      : "✅ 已保存（走 Eridanus 服务端流式代理），正在重连…";
     reconnectWebui();
   });
 
@@ -1529,9 +1535,11 @@ function setupSettingsUI() {
     const res = await HOST.testLogin({ ...form, auth_token: state.config && state.config.auth_token });
     if (res && res.ok) {
       state.config = res.state;
+      const du = state.config && state.config.tts && state.config.tts.direct_url;
+      const ttsNote = du ? `｜TTS 直连已生效` : "";
       msgEl.textContent = res.warning
-        ? `⚠️ ${res.warning}（${res.latencyMs} ms）`
-        : `✅ 连接与鉴权成功（${res.latencyMs} ms）`;
+        ? `⚠️ ${res.warning}（${res.latencyMs} ms${ttsNote}）`
+        : `✅ 连接与鉴权成功（${res.latencyMs} ms${ttsNote}）`;
       reconnectWebui();
       if (!state.model && res.serverConfig && res.serverConfig.model_url) {
         await loadModel(apiUrl(res.serverConfig.model_url));
