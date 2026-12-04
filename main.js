@@ -41,6 +41,7 @@ const DEFAULT_CONFIG = {
     motion_sound: true,
     suppress_model_media: true,
     key_triggers: true,
+    chat_mode: "private",
     copilot_chat: true,
     copilot_proactive: false,
     copilot_interval_sec: 45,
@@ -178,10 +179,10 @@ function listLocalModels(cfg) {
       });
     }
   }
-  // 优先默认选中内置「心核恒慕」，保证首次打开即显示完整形象
+  // 优先默认选中内置「爱莉莎」，保证首次打开即显示默认角色形象
   models.sort((a, b) => {
-    const pa = a.name.includes("心核恒慕") ? 0 : 1;
-    const pb = b.name.includes("心核恒慕") ? 0 : 1;
+    const pa = a.name.includes("爱莉莎") ? 0 : 1;
+    const pb = b.name.includes("爱莉莎") ? 0 : 1;
     return pa - pb;
   });
   return models;
@@ -662,6 +663,10 @@ ipcMain.on("live2d:context-menu", (_event, menuState) => {
     {
       label: st.suppressMedia ? "✓ 屏蔽原模型语音/台词" : "屏蔽原模型语音/台词（已关闭）",
       click: () => sendMenuAction({ type: "toggle-suppress-media" }),
+    },
+    {
+      label: st.chatMode === "group" ? "对话模式：群聊（点击切回私聊）" : "✓ 对话模式：私聊（共享QQ私聊）",
+      click: () => sendMenuAction({ type: "toggle-chat-mode" }),
     },
     {
       label: st.copilotChat ? "✓ 屏幕副驾驶（聊天看屏幕）" : "屏幕副驾驶（已关闭）",
