@@ -345,10 +345,15 @@ function disposeModel() {
   if (state.model) {
     try {
       state.app.stage.removeChild(state.model);
-      state.model.destroy({ children: true });
+      state.model.destroy({ children: true, texture: true, baseTexture: true });
     } catch (err) { /* ignore */ }
   }
   state.model = null;
+  try {
+    if (PIXI && PIXI.utils && typeof PIXI.utils.clearTextureCache === "function") {
+      PIXI.utils.clearTextureCache();
+    }
+  } catch (e) { /* ignore */ }
 }
 
 // ---------- 口型与无缝 Idle 循环 ----------
@@ -2217,7 +2222,12 @@ function loadHistory() {
 }
 
 function saveHistory() {
-  try { window.localStorage.setItem(HISTORY_KEY, JSON.stringify(state.history.slice(-HISTORY_MAX))); } catch (e) { /* ignore */ }
+  try {
+    const compact = state.history
+      .slice(-HISTORY_MAX)
+      .filter((it) => !(it && typeof it.content === "string" && it.content.startsWith("data:image/") && it.content.length > 32768));
+    window.localStorage.setItem(HISTORY_KEY, JSON.stringify(compact));
+  } catch (e) { /* ignore */ }
 }
 
 function addHistory(role, kind, content, extra) {
@@ -2320,7 +2330,11 @@ function isInteractiveAt(clientX, clientY) {
   return isOpaqueModelPixel(clientX, clientY);
 }
 
+let _lastMouseThroughAt = 0;
 function updateMouseThrough(clientX, clientY) {
+  const now = performance.now();
+  if (now - _lastMouseThroughAt < 45) return;
+  _lastMouseThroughAt = now;
   const ignore = !isInteractiveAt(clientX, clientY);
   if (ignore !== state.ignoringMouse) {
     state.ignoringMouse = ignore;
@@ -2358,6 +2372,14 @@ async function boot() {
     }
     positionBubble();
   });
+
+  if (typeof HOST.onVisibilityChange === "function") {
+    HOST.onVisibilityChange((visible) => {
+      if (!state.app || !state.app.ticker) return;
+      if (visible) state.app.ticker.start();
+      else state.app.ticker.stop();
+    });
+  }
 
   loadHistory();
   bindGlobalInteractions();
