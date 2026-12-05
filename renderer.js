@@ -1475,10 +1475,8 @@ function openSettingsModal(open) {
     if (toggleBtn) toggleBtn.classList.remove("active");
     const c = state.config || {};
     document.getElementById("cfg-server-url").value = c.server_url || "http://127.0.0.1:5007";
-    document.getElementById("cfg-auth-mode").value = c.auth_mode === "live2d" ? "live2d" : "webui";
     document.getElementById("cfg-account").value = c.account || "";
     document.getElementById("cfg-password").value = c.password || "";
-    document.getElementById("cfg-l2d-password").value = c.live2d_password || "";
     document.getElementById("cfg-remember").checked = Boolean(c.remember_credentials);
     const ttsCfg = c.tts || {};
     const directEl = document.getElementById("cfg-tts-direct-url");
@@ -1487,34 +1485,24 @@ function openSettingsModal(open) {
     if (directEl) directEl.value = ttsCfg.direct_url || "";
     if (keyEl) keyEl.value = ttsCfg.api_key || "";
     if (spkEl) spkEl.value = ttsCfg.speaker || "";
-    syncAuthFieldsVisibility();
     modal.classList.add("open");
   } else {
     modal.classList.remove("open");
   }
 }
 
-function syncAuthFieldsVisibility() {
-  const mode = document.getElementById("cfg-auth-mode").value;
-  document.getElementById("cfg-webui-fields").style.display = mode === "webui" ? "flex" : "none";
-  document.getElementById("cfg-l2d-fields").style.display = mode === "live2d" ? "flex" : "none";
-}
-
 function setupSettingsUI() {
   const modal = document.getElementById("settings-modal");
   const msgEl = document.getElementById("settings-msg");
-  const authSel = document.getElementById("cfg-auth-mode");
   if (!modal) return;
 
-  authSel.addEventListener("change", syncAuthFieldsVisibility);
   document.getElementById("settings-close").addEventListener("click", () => openSettingsModal(false));
 
   const collectForm = () => ({
     server_url: document.getElementById("cfg-server-url").value.trim(),
-    auth_mode: authSel.value,
+    auth_mode: "webui",
     account: document.getElementById("cfg-account").value.trim(),
     password: document.getElementById("cfg-password").value,
-    live2d_password: document.getElementById("cfg-l2d-password").value,
     remember_credentials: document.getElementById("cfg-remember").checked,
     tts: {
       ...((state.config && state.config.tts) || {}),

@@ -423,13 +423,6 @@
         Eridanus 服务端地址（本地或公网 :5007）
         <input id="cfg-server-url" type="text" placeholder="http://127.0.0.1:5007 或 https://your-host:5007" />
       </label>
-      <label>
-        鉴权方式
-        <select id="cfg-auth-mode">
-          <option value="webui">WebUI 账号 + 密码（推荐，/api/login）</option>
-          <option value="live2d">Live2D 独立口令（/live2dchat/auth）</option>
-        </select>
-      </label>
       <div id="cfg-webui-fields" style="display:flex; flex-direction:column; gap:8px;">
         <label>
           WebUI 账号
@@ -438,12 +431,6 @@
         <label>
           WebUI 密码
           <input id="cfg-password" type="password" placeholder="WebUI 登录密码" />
-        </label>
-      </div>
-      <div id="cfg-l2d-fields" style="display:none; flex-direction:column; gap:8px;">
-        <label>
-          Live2D 访问口令（webui_password）
-          <input id="cfg-l2d-password" type="password" placeholder="服务端 live2d/config.yaml 中的口令" />
         </label>
       </div>
       <label class="chk">
