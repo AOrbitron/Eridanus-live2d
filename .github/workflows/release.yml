@@ -1,0 +1,65 @@
+name: Build and Release Live2D Desktop
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Optional release tag (e.g. v1.0.14)'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Syntax check desktop scripts
+        shell: pwsh
+        run: |
+          node --check main.js
+          node --check preload.js
+          node --check renderer.js
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Windows portable executable
+        run: npx electron-builder --win portable --x64 --publish never
+
+      - name: Verify built artifact
+        shell: pwsh
+        run: |
+          Get-ChildItem -Path dist -Filter "*.exe" | Format-Table Name, Length
+          $exe = Get-ChildItem -Path dist -Filter "Eridanus-Live2D-*-win-x64-portable.exe" | Select-Object -First 1
+          if (-not $exe) { throw "Portable exe artifact not found in dist/" }
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: eridanus-live2d-win-x64
+          path: dist/Eridanus-Live2D-*-win-x64-portable.exe
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ inputs.tag != '' && inputs.tag || github.ref_name }}
+          name: Eridanus Live2D ${{ inputs.tag != '' && inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/Eridanus-Live2D-*-win-x64-portable.exe
